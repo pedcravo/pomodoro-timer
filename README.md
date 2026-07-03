@@ -2,25 +2,27 @@
 
 Guia completo para instalar e configurar um timer Pomodoro direto no terminal, baseado no [gist original de bashbunni](https://gist.github.com/bashbunni/3880e4194e3f800c4c494de286ebc1d7), adaptado para **bash** e com melhorias (pausa longa, notificações, ciclos automáticos).
 
-Sem interface gráfica: é um contador regressivo no terminal com aviso sonoro (voz) e notificação visual quando o tempo acaba.
+Sem interface gráfica: é um contador regressivo no terminal com aviso sonoro (som de sino) e notificação visual quando o tempo acaba.
 
 ---
 
 ## Como funciona
 
 - Usa a ferramenta [`timer`](https://github.com/caarlos0/timer) (CLI em Go) para fazer a contagem regressiva com barra de progresso.
-- Usa `spd-say` (do pacote `speech-dispatcher`) para avisar por voz quando a sessão termina.
+- Usa `paplay` (do pacote `pulseaudio-utils`) para tocar um som de sino do sistema quando a sessão termina.
 - Usa `notify-send` (do pacote `libnotify-bin`) para mostrar uma notificação visual.
 - Usa `lolcat` só para colorir o texto impresso no terminal (cosmético).
 - Tudo é implementado como funções e aliases no `~/.bashrc`.
+
+> **Nota:** este script não depende mais de `speech-dispatcher`/`spd-say`. O aviso de fim de sessão agora é só som de sino + notificação visual.
 
 Comandos disponíveis depois de instalado:
 
 | Comando | O que faz |
 |---|---|
-| `wo` | Inicia um timer de trabalho (padrão: 45 min) |
-| `br` | Inicia um timer de pausa curta (padrão: 10 min) |
-| `lbr` | Inicia um timer de pausa longa (padrão: 20 min) |
+| `wo` | Inicia um timer de trabalho (padrão: 25 min) |
+| `br` | Inicia um timer de pausa curta (padrão: 5 min) |
+| `lbr` | Inicia um timer de pausa longa (padrão: 15 min) |
 | `doro` | Roda 2 ciclos completos de work+break automaticamente |
 | `doro N` | Roda N ciclos; a cada 4º ciclo, faz pausa longa em vez de curta |
 | `cp_pomo <fase> <minutos>` | Muda a duração de uma fase (work/break/long_break) na sessão atual |
@@ -41,8 +43,8 @@ Comandos disponíveis depois de instalado:
 # lolcat (colorir texto no terminal)
 sudo apt install lolcat
 
-# speech-dispatcher (fornece o comando spd-say)
-sudo apt install speech-dispatcher
+# pulseaudio-utils (fornece o comando paplay, usado para tocar o som de aviso)
+sudo apt install pulseaudio-utils
 
 # libnotify-bin (fornece o comando notify-send, para notificações visuais)
 sudo apt install libnotify-bin
@@ -51,9 +53,11 @@ sudo apt install libnotify-bin
 Teste se cada uma funcionou:
 
 ```bash
-spd-say "teste"
+paplay /usr/share/sounds/freedesktop/stereo/bell.oga
 notify-send "teste" "funcionando"
 ```
+
+> O arquivo de som `bell.oga` faz parte do pacote `sound-theme-freedesktop`, que já vem instalado por padrão na maioria das distros Ubuntu/Debian. Se o `paplay` não encontrar o arquivo, confirme com `ls /usr/share/sounds/freedesktop/stereo/` ou instale o pacote com `sudo apt install sound-theme-freedesktop`.
 
 ---
 
@@ -133,13 +137,19 @@ Cole o bloco abaixo no final do arquivo:
 ```bash
 # ============================================
 # Pomodoro Timer — work/break/long-break
-# Requer: timer (caarlos0), speech-dispatcher, lolcat, libnotify-bin
+# Requer: timer (caarlos0), lolcat, libnotify-bin, pulseaudio-utils (paplay)
 # ============================================
 
 declare -A pomo_options
 pomo_options["work"]="25"
 pomo_options["break"]="5"
 pomo_options["long_break"]="15"
+
+BELL_SOUND="/usr/share/sounds/freedesktop/stereo/bell.oga"
+
+play_bell () {
+  paplay "$BELL_SOUND" 2>/dev/null
+}
 
 pomodoro () {
   if [ -n "$1" ] && [ -n "${pomo_options[$1]}" ]; then
@@ -148,7 +158,7 @@ pomodoro () {
     timer "${pomo_options[$val]}m"
     local status=$?
     if [ "$status" -eq 0 ]; then
-      spd-say "'$val' session done"
+      play_bell
       notify-send --app-name="Pomodoro 🍅" "'$val' session done 🍅"
     fi
     return $status
@@ -172,7 +182,7 @@ cycle_work_break () {
       pomodoro 'break'    || { echo "Pomodoro interrompido."; return 1; }
     fi
   done
-  spd-say "Todos os ciclos concluídos"
+  play_bell
   notify-send --app-name="Pomodoro 🍅" "Todos os ciclos concluídos 🎉"
 }
 
@@ -205,9 +215,9 @@ source ~/.bashrc
 ## 4. Usando o timer
 
 ```bash
-wo           # timer de trabalho (45 min por padrão)
-br           # timer de pausa curta (10 min por padrão)
-lbr          # timer de pausa longa (20 min por padrão)
+wo           # timer de trabalho (25 min por padrão)
+br           # timer de pausa curta (5 min por padrão)
+lbr          # timer de pausa longa (15 min por padrão)
 
 doro         # roda 2 ciclos completos (work + break) automaticamente
 doro 4       # roda 4 ciclos; no 4º ciclo, faz pausa longa em vez de curta
@@ -217,7 +227,7 @@ cp_pomo break 5      # muda a pausa curta para 5 min
 ```
 
 Quando o tempo termina:
-- `spd-say` fala em voz alta que a sessão terminou.
+- Toca um som de sino (`bell.oga`) via `paplay`.
 - `notify-send` mostra uma notificação visual no sistema.
 
 Para interromper um timer no meio, use `Ctrl+C`. Isso faz o `pomodoro()` retornar código de erro, o que interrompe o `cycle_work_break` (não segue automaticamente para o próximo ciclo).
@@ -236,9 +246,9 @@ wo
 As mudanças feitas com `cp_pomo` valem só para a sessão atual do terminal. Para tornar uma duração permanente, edite diretamente os valores no `~/.bashrc`:
 
 ```bash
-pomo_options["work"]="45"
-pomo_options["break"]="10"
-pomo_options["long_break"]="20"
+pomo_options["work"]="25"
+pomo_options["break"]="5"
+pomo_options["long_break"]="15"
 ```
 
 Depois, rode `source ~/.bashrc` novamente.
@@ -247,8 +257,19 @@ Depois, rode `source ~/.bashrc` novamente.
 
 ## Troubleshooting
 
-**`spd-say: command not found`**
-Confirme que o `speech-dispatcher` foi instalado (`sudo apt install speech-dispatcher`) e que há um serviço de fala funcionando no sistema.
+**`paplay: command not found`**
+Instale o pacote `pulseaudio-utils` (`sudo apt install pulseaudio-utils`).
+
+**Som de sino não toca (`paplay` roda mas não sai som)**
+Confirme se o arquivo existe:
+```bash
+ls /usr/share/sounds/freedesktop/stereo/bell.oga
+```
+Se não existir, instale o pacote que fornece os sons padrão do freedesktop:
+```bash
+sudo apt install sound-theme-freedesktop
+```
+Você também pode trocar o som apontando a variável `BELL_SOUND` para outro arquivo `.oga`/`.wav` de sua preferência.
 
 **`notify-send: command not found`**
 Instale o `libnotify-bin` (`sudo apt install libnotify-bin`).
@@ -264,7 +285,7 @@ Se necessário, mova novamente: `sudo mv ~/timer/timer /usr/local/bin/`.
 **Erro ao compilar com `go build` (dependências não baixam)**
 Verifique conexão de rede e se o `GOPROXY` está configurado corretamente (`go env GOPROXY`). Na maioria dos casos o padrão já funciona.
 
-**Timer não avisa por voz nem notificação**
+**Timer não toca som nem mostra notificação**
 Certifique-se de que o timer terminou normalmente (código de saída 0) e não foi interrompido com `Ctrl+C` — o aviso só dispara em conclusão bem-sucedida.
 
 **Usa zsh em vez de bash**
