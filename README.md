@@ -137,9 +137,9 @@ Cole o bloco abaixo no final do arquivo:
 # ============================================
 
 declare -A pomo_options
-pomo_options["work"]="45"
-pomo_options["break"]="10"
-pomo_options["long_break"]="20"
+pomo_options["work"]="25"
+pomo_options["break"]="5"
+pomo_options["long_break"]="15"
 
 pomodoro () {
   if [ -n "$1" ] && [ -n "${pomo_options[$1]}" ]; then
